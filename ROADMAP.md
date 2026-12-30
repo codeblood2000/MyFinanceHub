@@ -225,12 +225,12 @@ Screens: **Dashboard · Transactions · Reports · Accounts · Categories & Tags
 
 Estimates assume ~8–10 hours/week. Each phase ends with something usable.
 
-### Phase 0 – Setup & learning (Week 1)
-- [ ] Install: Node.js LTS, Rust (`rustup`), Visual Studio C++ Build Tools, Git, VS Code (+ rust-analyzer, Tauri, ESLint, Prettier extensions).
-- [ ] Scaffold: `npm create tauri-app@latest` → React + TypeScript + Vite.
-- [ ] Add Tailwind + shadcn/ui, ESLint/Prettier, Vitest.
-- [ ] Add `tauri-plugin-sql` (SQLite); confirm read/write to a DB in the app data folder.
-- [ ] Set up a basic layout: sidebar navigation + empty pages.
+### Phase 0 – Setup & learning (Week 1) ✅
+- [x] Install: Node.js LTS, Rust (`rustup`), Visual Studio C++ Build Tools, Git, VS Code (+ rust-analyzer, Tauri, ESLint, Prettier extensions).
+- [x] Scaffold: `npm create tauri-app@latest` → React + TypeScript + Vite.
+- [x] Add Tailwind + shadcn/ui, ESLint/Prettier, Vitest.
+- [x] Add `tauri-plugin-sql` (SQLite); confirm read/write to a DB in the app data folder.
+- [x] Set up a basic layout: sidebar navigation + empty pages.
 - **Done when:** app launches, creates `finance.db`, navigation works.
 
 ### Phase 1 – Data foundation (Weeks 2–3)
