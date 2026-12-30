@@ -233,12 +233,12 @@ Estimates assume ~8–10 hours/week. Each phase ends with something usable.
 - [x] Set up a basic layout: sidebar navigation + empty pages.
 - **Done when:** app launches, creates `finance.db`, navigation works.
 
-### Phase 1 – Data foundation (Weeks 2–3)
-- [ ] Migration system (versioned SQL files, `schema_version` table).
-- [ ] Tables: accounts, categories, tags, transactions, transaction_tags, settings.
-- [ ] Money helpers (minor units ↔ display, currency formatting) with unit tests.
-- [ ] Repository layer (CRUD functions) with tests.
-- [ ] Seed default categories (editable).
+### Phase 1 – Data foundation (Weeks 2–3) ✅
+- [x] Migration system (versioned SQL files in `src-tauri/migrations`, tracked by the SQL plugin's `_sqlx_migrations` table).
+- [x] Tables: accounts, categories, tags, transactions, transaction_tags, settings.
+- [x] Money helpers (minor units ↔ display, currency formatting) with unit tests.
+- [x] Repository layer (CRUD functions) with tests.
+- [x] Seed default categories (editable).
 - **Done when:** you can create/read data via code and tests pass.
 
 ### Phase 2 – Core management screens (Weeks 3–5)
