@@ -9,6 +9,7 @@ import {
   createTransaction,
   deleteTransaction,
   getTransaction,
+  listPayees,
   listTransactions,
   updateTransaction,
   type TransactionInput,
@@ -47,6 +48,13 @@ const expense = (overrides: Partial<TransactionInput> = {}): TransactionInput =>
 });
 
 describe("transactions repository", () => {
+  it("lists distinct payees case-insensitively, most used first", async () => {
+    await createTransaction(db, expense({ payee: "Swiggy" }));
+    await createTransaction(db, expense({ payee: "swiggy" }));
+    await createTransaction(db, expense({ payee: "BigBasket" }));
+    await createTransaction(db, expense());
+    expect((await listPayees(db)).map((p) => p.toLowerCase())).toEqual(["swiggy", "bigbasket"]);
+  });
   it("creates a transaction with tags and trimmed text", async () => {
     const txn = await createTransaction(
       db,

@@ -191,6 +191,52 @@ export async function setCategoryArchived(
   );
 }
 
+/**
+ * Merges `sourceId` into `targetId`: its transactions and sub-categories move to the target,
+ * then the source is deleted.
+ */
+export async function mergeCategories(
+  db: SqlClient,
+  sourceId: number,
+  targetId: number,
+): Promise<void> {
+  if (sourceId === targetId) throw new ValidationError("Choose a different category to merge into");
+  const [source, target] = await Promise.all([
+    getCategory(db, sourceId),
+    getCategory(db, targetId),
+  ]);
+  if (source.kind !== target.kind) {
+    throw new ValidationError("Categories must be of the same kind to merge");
+  }
+  if (target.parentId === source.id) {
+    throw new ValidationError("A category cannot be merged into one of its own sub-categories");
+  }
+  const [{ count }] = await db.select<{ count: number }[]>(
+    "SELECT COUNT(*) AS count FROM categories WHERE parent_id = $1",
+    [sourceId],
+  );
+  if (count > 0) {
+    if (target.parentId !== null) {
+      throw new ValidationError(
+        "Categories with sub-categories can only be merged into a top-level category",
+      );
+    }
+    await withConstraintErrors(
+      () =>
+        db.execute(
+          `UPDATE categories SET parent_id = $1, updated_at = ${NOW_SQL} WHERE parent_id = $2`,
+          [targetId, sourceId],
+        ),
+      { unique: `"${target.name}" already has a sub-category with the same name` },
+    );
+  }
+  await db.execute(
+    `UPDATE transactions SET category_id = $1, updated_at = ${NOW_SQL} WHERE category_id = $2`,
+    [targetId, sourceId],
+  );
+  await db.execute("DELETE FROM categories WHERE id = $1", [sourceId]);
+}
+
 /** Deletes an unused category. Categories with sub-categories or transactions must be archived. */
 export async function deleteCategory(db: SqlClient, id: number): Promise<void> {
   const [{ count }] = await db.select<{ count: number }[]>(

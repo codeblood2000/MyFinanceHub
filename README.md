@@ -42,6 +42,18 @@ The database is stored at `%APPDATA%\com.myfinancehub.app\finance.db`. Schema mi
 1. Add the next numbered file, e.g. `src-tauri/migrations/0004_add_budgets.sql`. Never edit a migration that has already shipped.
 2. Register it in `src-tauri/src/lib.rs` with the next `version`. A unit test fails if a file is not registered.
 
+### Repairing a legacy migration checksum mismatch
+
+Earlier Windows builds could hash CRLF or mixed line endings into migration checksums. If startup reports a previously applied migration was modified, close the app and run the read-only check first:
+
+```powershell
+$db = Join-Path $env:APPDATA 'com.myfinancehub.app\finance.db'
+node scripts/repair-migration-checksums.mjs $db
+node scripts/repair-migration-checksums.mjs $db --apply
+```
+
+Run the second command only if the check reports verified line-ending differences. It makes a SQLite backup beside the database before updating checksum metadata. It does not rerun migrations or change financial records. Unknown checksums are refused.
+
 ## Data access
 
 - All money is stored as **integer minor units** (paise/cents). Use `src/lib/money.ts` to parse user input and format for display.

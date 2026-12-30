@@ -241,12 +241,12 @@ Estimates assume ~8–10 hours/week. Each phase ends with something usable.
 - [x] Seed default categories (editable).
 - **Done when:** you can create/read data via code and tests pass.
 
-### Phase 2 – Core management screens (Weeks 3–5)
-- [ ] Accounts CRUD + balances.
-- [ ] Category manager: tree view, add/edit/move/merge/archive, icon & colour.
-- [ ] Tag manager: add/rename/merge/delete, colours.
-- [ ] Transaction form: type, date, amount, account, category picker, tag multi-select with create-on-the-fly, payee autocomplete, note. Keyboard-first.
-- [ ] Transfers between accounts.
+### Phase 2 – Core management screens (Weeks 3–5) ✅
+- [x] Accounts CRUD + balances.
+- [x] Category manager: tree view, add/edit/move/merge/archive, icon & colour.
+- [x] Tag manager: add/rename/merge/delete, colours.
+- [x] Transaction form: type, date, amount, account, category picker, tag multi-select with create-on-the-fly, payee autocomplete, note. Keyboard-first.
+- [x] Transfers between accounts.
 - **Done when:** you can record real income/expenses daily.
 
 ### Phase 3 – Transaction list & search (Weeks 5–6)

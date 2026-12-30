@@ -1,7 +1,10 @@
 import { HashRouter, Route, Routes } from "react-router-dom";
+import { AccountsPage } from "./app/AccountsPage";
 import { AppLayout } from "./app/AppLayout";
+import { CategoriesPage } from "./app/CategoriesPage";
 import { PlaceholderPage } from "./app/PlaceholderPage";
 import { SettingsPage } from "./app/SettingsPage";
+import { TransactionsPage } from "./app/TransactionsPage";
 
 export default function App() {
   return (
@@ -18,16 +21,7 @@ export default function App() {
               />
             }
           />
-          <Route
-            path="transactions"
-            element={
-              <PlaceholderPage
-                title="Transactions"
-                description="Record, search and filter your income, expenses and transfers."
-                phase="Phases 2–3"
-              />
-            }
-          />
+          <Route path="transactions" element={<TransactionsPage />} />
           <Route
             path="reports"
             element={
@@ -38,26 +32,8 @@ export default function App() {
               />
             }
           />
-          <Route
-            path="accounts"
-            element={
-              <PlaceholderPage
-                title="Accounts"
-                description="Bank, cash, credit card, wallet and investment accounts."
-                phase="Phase 2"
-              />
-            }
-          />
-          <Route
-            path="categories"
-            element={
-              <PlaceholderPage
-                title="Categories & Tags"
-                description="Manage your custom category tree and tags."
-                phase="Phase 2"
-              />
-            }
-          />
+          <Route path="accounts" element={<AccountsPage />} />
+          <Route path="categories" element={<CategoriesPage />} />
           <Route path="settings" element={<SettingsPage />} />
         </Route>
       </Routes>
