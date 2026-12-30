@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { NotFoundError, withConstraintErrors } from "../errors";
+import { NotFoundError, ValidationError, withConstraintErrors } from "../errors";
 import { Params } from "../sql";
 import type { SqlClient } from "../types";
 import { parseInput } from "../validation";
@@ -108,6 +108,19 @@ export async function updateTag(db: SqlClient, id: number, update: TagUpdate): P
     { unique: duplicateName(data.name) },
   );
   return getTag(db, id);
+}
+
+/** Moves every use of `sourceId` onto `targetId`, then deletes the source tag. */
+export async function mergeTags(db: SqlClient, sourceId: number, targetId: number): Promise<Tag> {
+  if (sourceId === targetId) throw new ValidationError("Choose a different tag to merge into");
+  await Promise.all([getTag(db, sourceId), getTag(db, targetId)]);
+  await db.execute(
+    `INSERT OR IGNORE INTO transaction_tags (transaction_id, tag_id)
+     SELECT transaction_id, $1 FROM transaction_tags WHERE tag_id = $2`,
+    [targetId, sourceId],
+  );
+  await deleteTag(db, sourceId);
+  return getTag(db, targetId);
 }
 
 /** Deletes a tag and removes it from all transactions. */

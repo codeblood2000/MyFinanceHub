@@ -3,7 +3,15 @@ import { createTestDb } from "@/test/testDb";
 import { ConflictError, ValidationError } from "../errors";
 import type { SqlClient } from "../types";
 import { createAccount } from "./accounts";
-import { createTag, deleteTag, getOrCreateTags, listTags, updateTag } from "./tags";
+import {
+  createTag,
+  deleteTag,
+  getOrCreateTags,
+  getTag,
+  listTags,
+  mergeTags,
+  updateTag,
+} from "./tags";
 import { createTransaction, getTransaction } from "./transactions";
 
 let db: SqlClient;
@@ -54,5 +62,26 @@ describe("tags repository", () => {
 
     await deleteTag(db, drop.id);
     expect((await getTransaction(db, txn.id)).tagIds).toEqual([keep.id]);
+  });
+
+  it("merges a tag into another without duplicating links", async () => {
+    const [both, source, target] = await getOrCreateTags(db, ["both", "source", "target"]);
+    const account = await createAccount(db, { name: "Cash", type: "cash" });
+    const base = {
+      date: "2026-12-01",
+      type: "expense" as const,
+      amount: 100,
+      accountId: account.id,
+    };
+    const a = await createTransaction(db, { ...base, tagIds: [source.id, target.id] });
+    const b = await createTransaction(db, { ...base, tagIds: [source.id, both.id] });
+
+    const merged = await mergeTags(db, source.id, target.id);
+
+    expect(merged).toMatchObject({ id: target.id, usageCount: 2 });
+    expect((await getTransaction(db, a.id)).tagIds).toEqual([target.id]);
+    expect((await getTransaction(db, b.id)).tagIds).toEqual([both.id, target.id]);
+    await expect(getTag(db, source.id)).rejects.toThrow(/not found/);
+    await expect(mergeTags(db, target.id, target.id)).rejects.toThrow(ValidationError);
   });
 });

@@ -268,6 +268,19 @@ export async function deleteTransaction(db: SqlClient, id: number): Promise<void
   if (result.rowsAffected === 0) throw new NotFoundError("Transaction", id);
 }
 
+/** Distinct payees, most frequently used first, for autocomplete. */
+export async function listPayees(db: SqlClient, limit = 500): Promise<string[]> {
+  const rows = await db.select<{ payee: string }[]>(
+    `SELECT MAX(payee) AS payee FROM transactions
+     WHERE payee IS NOT NULL
+     GROUP BY payee COLLATE NOCASE
+     ORDER BY COUNT(*) DESC, MAX(date) DESC, payee
+     LIMIT $1`,
+    [limit],
+  );
+  return rows.map((row) => row.payee);
+}
+
 /** Lists transactions newest first. */
 export async function listTransactions(
   db: SqlClient,

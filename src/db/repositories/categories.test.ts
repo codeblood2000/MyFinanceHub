@@ -9,11 +9,12 @@ import {
   deleteCategory,
   getCategory,
   listCategories,
+  mergeCategories,
   setCategoryArchived,
   updateCategory,
   type Category,
 } from "./categories";
-import { createTransaction } from "./transactions";
+import { createTransaction, getTransaction } from "./transactions";
 
 let db: SqlClient;
 beforeEach(() => {
@@ -109,6 +110,44 @@ describe("categories repository", () => {
 
     await expect(deleteCategory(db, food.id)).rejects.toThrow(/sub-categories/);
     await expect(deleteCategory(db, groceries.id)).rejects.toThrow(/used by transactions/);
+  });
+
+  it("merges a category's transactions and sub-categories into the target", async () => {
+    const food = await createCategory(db, { name: "Food", kind: "expense" });
+    const dining = await createCategory(db, { name: "Dining", kind: "expense" });
+    const cafes = await createCategory(db, { name: "Cafes", kind: "expense", parentId: dining.id });
+    const account = await createAccount(db, { name: "Cash", type: "cash" });
+    const txn = await createTransaction(db, {
+      date: "2026-12-01",
+      type: "expense",
+      amount: 100,
+      accountId: account.id,
+      categoryId: dining.id,
+    });
+
+    await mergeCategories(db, dining.id, food.id);
+
+    await expect(getCategory(db, dining.id)).rejects.toThrow(/not found/);
+    expect((await getCategory(db, cafes.id)).parentId).toBe(food.id);
+    expect((await getTransaction(db, txn.id)).categoryId).toBe(food.id);
+  });
+
+  it("refuses invalid merges without changing data", async () => {
+    const food = await createCategory(db, { name: "Food", kind: "expense" });
+    const groceries = await createCategory(db, {
+      name: "Groceries",
+      kind: "expense",
+      parentId: food.id,
+    });
+    const other = await createCategory(db, { name: "Other", kind: "expense" });
+    await createCategory(db, { name: "Groceries", kind: "expense", parentId: other.id });
+    const salary = await createCategory(db, { name: "Salary", kind: "income" });
+
+    await expect(mergeCategories(db, food.id, salary.id)).rejects.toThrow(/same kind/);
+    await expect(mergeCategories(db, food.id, groceries.id)).rejects.toThrow(/own sub-categories/);
+    await expect(mergeCategories(db, other.id, groceries.id)).rejects.toThrow(/top-level/);
+    await expect(mergeCategories(db, other.id, food.id)).rejects.toThrow(ConflictError);
+    expect(await getCategory(db, other.id)).toMatchObject({ name: "Other" });
   });
 });
 
