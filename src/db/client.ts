@@ -1,11 +1,12 @@
 import Database from "@tauri-apps/plugin-sql";
+import type { SqlClient } from "./types";
 
 // Must match DB_URL in src-tauri/src/lib.rs (migrations are registered against it).
 export const DB_URL = "sqlite:finance.db";
 
-let dbPromise: Promise<Database> | null = null;
+let dbPromise: Promise<SqlClient> | null = null;
 
-export function getDb(): Promise<Database> {
+export function getDb(): Promise<SqlClient> {
   dbPromise ??= Database.load(DB_URL);
   return dbPromise;
 }

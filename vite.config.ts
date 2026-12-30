@@ -40,5 +40,7 @@ export default defineConfig(() => ({
   test: {
     environment: "node",
     include: ["src/**/*.test.{ts,tsx}"],
+    // Tests use Node's built-in (experimental) SQLite module as an in-memory database.
+    execArgv: ["--disable-warning=ExperimentalWarning"],
   },
 }));
