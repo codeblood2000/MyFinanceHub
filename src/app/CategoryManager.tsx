@@ -19,7 +19,16 @@ import {
 import { cn } from "@/lib/utils";
 import { CATEGORY_ICON_NAMES, categoryIcon } from "./categoryIcons";
 import { CategoryIcon, ColorField, ErrorAlert, IconAction } from "./components";
-import { errorMessage, fieldClass, labelClass } from "./formStyles";
+import {
+  errorMessage,
+  fieldClass,
+  fillHeightClass,
+  formCardClass,
+  formListGridClass,
+  labelClass,
+  listBodyClass,
+  listCardClass,
+} from "./formStyles";
 
 type Mode =
   { type: "create" } | { type: "edit"; category: Category } | { type: "merge"; category: Category };
@@ -237,11 +246,10 @@ export function CategoryManager() {
           : `Add ${KIND_LABELS[kind].toLowerCase()} category`;
 
   return (
-    <section className="space-y-4">
-      <h2 className="text-lg font-semibold">Categories</h2>
+    <section className={cn("space-y-4", fillHeightClass)}>
       <ErrorAlert message={error} />
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
-        <Card>
+      <div className={formListGridClass}>
+        <Card className={listCardClass}>
           <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
             <div className="bg-muted inline-flex rounded-lg p-1" role="tablist">
               {(Object.keys(KIND_LABELS) as CategoryKind[]).map((k) => (
@@ -269,7 +277,7 @@ export function CategoryManager() {
               Show archived
             </label>
           </CardHeader>
-          <CardContent>
+          <CardContent className={listBodyClass}>
             {loading ? (
               <p className="text-muted-foreground py-6 text-center">Loading categories…</p>
             ) : tree.length === 0 ? (
@@ -280,7 +288,7 @@ export function CategoryManager() {
           </CardContent>
         </Card>
 
-        <Card className="self-start">
+        <Card className={formCardClass}>
           <CardHeader>
             <CardTitle>{formTitle}</CardTitle>
             {mode.type === "merge" && (

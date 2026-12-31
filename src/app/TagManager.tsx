@@ -13,7 +13,16 @@ import {
 } from "@/db/repositories/tags";
 import { cn } from "@/lib/utils";
 import { ColorDot, ColorField, ErrorAlert, IconAction } from "./components";
-import { errorMessage, fieldClass, labelClass } from "./formStyles";
+import {
+  errorMessage,
+  fieldClass,
+  fillHeightClass,
+  formCardClass,
+  formListGridClass,
+  labelClass,
+  listBodyClass,
+  listCardClass,
+} from "./formStyles";
 
 type Mode = { type: "create" } | { type: "edit"; tag: Tag } | { type: "merge"; tag: Tag };
 
@@ -119,11 +128,10 @@ export function TagManager() {
   }
 
   return (
-    <section className="space-y-4">
-      <h2 className="text-lg font-semibold">Tags</h2>
+    <section className={cn("space-y-4", fillHeightClass)}>
       <ErrorAlert message={error} />
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
-        <Card>
+      <div className={formListGridClass}>
+        <Card className={listCardClass}>
           <CardHeader>
             <input
               type="search"
@@ -134,7 +142,7 @@ export function TagManager() {
               onChange={(event) => setFilter(event.target.value)}
             />
           </CardHeader>
-          <CardContent>
+          <CardContent className={listBodyClass}>
             {loading ? (
               <p className="text-muted-foreground py-6 text-center">Loading tags…</p>
             ) : visibleTags.length === 0 ? (
@@ -174,7 +182,7 @@ export function TagManager() {
           </CardContent>
         </Card>
 
-        <Card className="self-start">
+        <Card className={formCardClass}>
           <CardHeader>
             <CardTitle>
               {mode.type === "merge"

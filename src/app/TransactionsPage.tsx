@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import type { RowSelectionState, Updater } from "@tanstack/react-table";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getDb } from "@/db/client";
@@ -21,6 +21,7 @@ import {
 import { formatMoney } from "@/lib/money";
 import { BulkActions } from "./BulkActions";
 import { ErrorAlert } from "./components";
+import type { DrillDownState } from "./reports/ReportView";
 import { errorMessage } from "./formStyles";
 import { TransactionEntryForm } from "./TransactionEntryForm";
 import { TransactionFilterBar } from "./TransactionFilterBar";
@@ -56,11 +57,14 @@ interface Results {
 const FILTER_DEBOUNCE_MS = 250;
 
 export function TransactionsPage() {
+  const drillDown = (useLocation().state as DrillDownState | null)?.drillDown ?? null;
+  const initialFilters = drillDown?.filters ?? EMPTY_FILTERS;
   const [lookups, setLookups] = useState<Lookups>(EMPTY_LOOKUPS);
   const { accounts, categories, tags, payees } = lookups;
   const [lookupsLoaded, setLookupsLoaded] = useState(false);
-  const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
-  const [appliedFilters, setAppliedFilters] = useState<FilterState>(EMPTY_FILTERS);
+  const [filters, setFilters] = useState<FilterState>(initialFilters);
+  const [appliedFilters, setAppliedFilters] = useState<FilterState>(initialFilters);
+  const [showDrillNote, setShowDrillNote] = useState(drillDown !== null);
   const [results, setResults] = useState<Results>({ transactions: [], balances: null });
   const [loadingResults, setLoadingResults] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
@@ -282,6 +286,25 @@ export function TransactionsPage() {
             tags={tags}
             errors={filterErrors}
           />
+          {drillDown && showDrillNote && (
+            <div
+              className="bg-muted/50 flex items-start justify-between gap-3 rounded-md border px-3 py-2 text-sm"
+              role="status"
+            >
+              <p>
+                Showing transactions from the report <strong>{drillDown.source}</strong>.
+                {drillDown.approximate &&
+                  " Some report filters (such as several accounts or categories, exclusions or “Other”) can't be applied here, so the list may include extra transactions."}
+              </p>
+              <button
+                type="button"
+                className="text-muted-foreground hover:text-foreground text-xs underline"
+                onClick={() => setShowDrillNote(false)}
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
           <ErrorAlert message={error} />
           {notice && (
             <p className="text-muted-foreground text-sm" role="status">

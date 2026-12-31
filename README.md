@@ -4,7 +4,7 @@ A local, offline-first personal expense & wealth tracker for Windows. All data s
 
 ## Tech stack
 
-Tauri 2 · React 19 · TypeScript · Vite · Tailwind CSS 4 · shadcn/ui · SQLite (`tauri-plugin-sql`)
+Tauri 2 · React 19 · TypeScript · Vite · Tailwind CSS 4 · shadcn/ui · TanStack Table · Recharts · SQLite (`tauri-plugin-sql`)
 
 ## Prerequisites
 
@@ -40,7 +40,7 @@ The database is stored at `%APPDATA%\com.myfinancehub.app\finance.db`. Schema mi
 
 ### Adding a migration
 
-1. Add the next numbered file, e.g. `src-tauri/migrations/0004_add_budgets.sql`. Never edit a migration that has already shipped.
+1. Add the next numbered file, e.g. `src-tauri/migrations/0005_add_budgets.sql`. Never edit a migration that has already shipped.
 2. Register it in `src-tauri/src/lib.rs` with the next `version`. A unit test fails if a file is not registered.
 
 ### Repairing a legacy migration checksum mismatch
@@ -62,6 +62,14 @@ Run the second command only if the check reports verified line-ending difference
 - The SQL plugin uses a connection pool, so `BEGIN`/`COMMIT` cannot span multiple calls; repositories undo partial writes instead.
 - Tests run the repositories against an in-memory database built from the same migration files (`src/test/testDb.ts`, using Node's built-in `node:sqlite`).
 
+## Reports
+
+- A report is a JSON definition (`src/reports/definition.ts`, validated with Zod) stored in `saved_reports.definition_json`: timeframe, compare period, types, category/tag/account filters, up to two group-by fields, chart type and an optional top-N.
+- `src/reports/query.ts` turns a definition into one parameterised `GROUP BY` query; the dashboard widgets are saved reports pinned to the dashboard, so everything uses the same engine.
+- Totals are kept per currency. Transactions with several tags count under each tag when grouping by tag.
+- The financial-year presets use the start month chosen in **Settings** (April by default).
+- CSV export uses a native Save dialog; PDF export uses the system print dialog (choose "Save as PDF").
+
 ## Project structure
 
 ```
@@ -70,6 +78,7 @@ src/
   components/ui # shadcn/ui components
   db/           # database client, repositories (data access), validation
   lib/          # shared helpers (money formatting/parsing)
+  reports/      # report definition, timeframes, query builder, chart/table/CSV helpers
   test/         # test helpers (in-memory database)
 src-tauri/
   migrations/   # versioned SQL migrations
