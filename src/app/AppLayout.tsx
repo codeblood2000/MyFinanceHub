@@ -4,8 +4,8 @@ import { navItems } from "./nav";
 
 export function AppLayout() {
   return (
-    <div className="bg-background text-foreground flex h-screen">
-      <aside className="bg-sidebar text-sidebar-foreground flex w-60 shrink-0 flex-col border-r">
+    <div className="bg-background text-foreground flex h-screen print:block print:h-auto">
+      <aside className="bg-sidebar text-sidebar-foreground flex w-60 shrink-0 flex-col border-r print:hidden">
         <div className="px-5 py-4 text-lg font-semibold">MyFinanceHub</div>
         <nav className="flex flex-col gap-1 px-3">
           {navItems.map(({ path, label, icon: Icon }) => (
@@ -26,7 +26,7 @@ export function AppLayout() {
           ))}
         </nav>
       </aside>
-      <main className="flex-1 overflow-auto p-8">
+      <main className="flex-1 overflow-auto p-8 print:overflow-visible print:p-0">
         <Outlet />
       </main>
     </div>

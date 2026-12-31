@@ -249,20 +249,20 @@ Estimates assume ~8–10 hours/week. Each phase ends with something usable.
 - [x] Transfers between accounts.
 - **Done when:** you can record real income/expenses daily.
 
-### Phase 3 – Transaction list & search (Weeks 5–6)
+### Phase 3 – Transaction list & search (Weeks 5–6) ✅
 - [x] TanStack Table with virtual scrolling, sorting, inline edit, bulk tag/category change, bulk delete.
 - [x] Filter bar: date range, account, category, tag (any/all/none), amount, text search.
 - [x] Running balance per account.
 - **Done when:** you can find any transaction in seconds.
 
-### Phase 4 – Reports engine & dashboard (Weeks 7–9) ⭐
-- [ ] Report definition schema (Zod) + **query builder** → SQL with tests.
-- [ ] Timeframe presets (month, quarter, YTD, financial year, last N days, custom).
-- [ ] Report builder UI: filters, group-by, chart type, compare period.
-- [ ] Charts: pie/donut, bar, stacked bar, line; drill-down from chart → transactions.
-- [ ] Save / rename / delete / duplicate reports; "Reports" sidebar list.
-- [ ] Export report as CSV and PDF.
-- [ ] Dashboard built from saved report widgets (income vs expense, top categories, monthly trend, savings rate).
+### Phase 4 – Reports engine & dashboard (Weeks 7–9) ⭐ ✅
+- [x] Report definition schema (Zod) + **query builder** → SQL with tests.
+- [x] Timeframe presets (month, quarter, YTD, financial year, last N days, custom).
+- [x] Report builder UI: filters, group-by, chart type, compare period.
+- [x] Charts: pie/donut, bar, stacked bar, line; drill-down from chart → transactions.
+- [x] Save / rename / delete / duplicate reports; "Reports" sidebar list.
+- [x] Export report as CSV and PDF.
+- [x] Dashboard built from saved report widgets (income vs expense, top categories, monthly trend, savings rate).
 - **Done when:** you can answer "How much did I spend on `#vacation` food in Q3?" in a few clicks.
 
 ### Phase 5 – Data safety (Week 10)

@@ -30,12 +30,20 @@ fn migrations() -> Vec<Migration> {
             sql: migration_sql(include_str!("../migrations/0003_seed_categories.sql")),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 4,
+            description: "saved_reports",
+            sql: migration_sql(include_str!("../migrations/0004_saved_reports.sql")),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_sql::Builder::new()
                 .add_migrations(DB_URL, migrations())

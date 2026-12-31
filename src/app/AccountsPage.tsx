@@ -16,8 +16,18 @@ import {
   type AccountType,
 } from "@/db/repositories/accounts";
 import { formatMoney, parseMoney, toDecimalString } from "@/lib/money";
+import { cn } from "@/lib/utils";
 import { ErrorAlert, IconAction } from "./components";
-import { errorMessage, fieldClass, labelClass } from "./formStyles";
+import {
+  errorMessage,
+  fieldClass,
+  fillHeightClass,
+  formCardClass,
+  formListGridClass,
+  labelClass,
+  listBodyClass,
+  listCardClass,
+} from "./formStyles";
 
 const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
   bank: "Bank",
@@ -133,7 +143,7 @@ export function AccountsPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className={cn("space-y-6", fillHeightClass)}>
       <div>
         <h1 className="text-2xl font-semibold">Accounts</h1>
         <p className="text-muted-foreground mt-1 text-sm">
@@ -143,8 +153,8 @@ export function AccountsPage() {
 
       <ErrorAlert message={error} />
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
-        <Card>
+      <div className={formListGridClass}>
+        <Card className={listCardClass}>
           <CardHeader className="flex-row items-center justify-between">
             <div>
               <CardTitle>All accounts</CardTitle>
@@ -159,7 +169,7 @@ export function AccountsPage() {
               Show archived
             </label>
           </CardHeader>
-          <CardContent>
+          <CardContent className={listBodyClass}>
             {loading ? (
               <p className="text-muted-foreground py-6 text-center">Loading accounts…</p>
             ) : visibleAccounts.length === 0 ? (
@@ -216,7 +226,7 @@ export function AccountsPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className={formCardClass}>
           <CardHeader>
             <CardTitle>{editingId === null ? "Add account" : "Edit account"}</CardTitle>
             <CardDescription>
