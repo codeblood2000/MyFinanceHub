@@ -250,9 +250,9 @@ Estimates assume ~8–10 hours/week. Each phase ends with something usable.
 - **Done when:** you can record real income/expenses daily.
 
 ### Phase 3 – Transaction list & search (Weeks 5–6)
-- [ ] TanStack Table with virtual scrolling, sorting, inline edit, bulk tag/category change, bulk delete.
-- [ ] Filter bar: date range, account, category, tag (any/all/none), amount, text search.
-- [ ] Running balance per account.
+- [x] TanStack Table with virtual scrolling, sorting, inline edit, bulk tag/category change, bulk delete.
+- [x] Filter bar: date range, account, category, tag (any/all/none), amount, text search.
+- [x] Running balance per account.
 - **Done when:** you can find any transaction in seconds.
 
 ### Phase 4 – Reports engine & dashboard (Weeks 7–9) ⭐
