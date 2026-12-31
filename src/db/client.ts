@@ -7,7 +7,11 @@ export const DB_URL = "sqlite:finance.db";
 let dbPromise: Promise<SqlClient> | null = null;
 
 export function getDb(): Promise<SqlClient> {
-  dbPromise ??= Database.load(DB_URL);
+  // Forget a failed load so the next call retries instead of failing forever.
+  dbPromise ??= Database.load(DB_URL).catch((err: unknown) => {
+    dbPromise = null;
+    throw err;
+  });
   return dbPromise;
 }
 

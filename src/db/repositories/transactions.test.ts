@@ -6,11 +6,16 @@ import { createAccount, type Account } from "./accounts";
 import { createCategory, type Category } from "./categories";
 import { getOrCreateTags, type Tag } from "./tags";
 import {
+  addTagsToTransactions,
   createTransaction,
   deleteTransaction,
+  deleteTransactions,
+  getRunningBalances,
   getTransaction,
   listPayees,
   listTransactions,
+  removeTagsFromTransactions,
+  setTransactionsCategory,
   updateTransaction,
   type TransactionInput,
 } from "./transactions";
@@ -211,6 +216,104 @@ describe("transactions repository", () => {
         "2026-12-05:transfer",
         "2026-12-01:expense",
       ]);
+    });
+
+    it("returns every match when limit is null", async () => {
+      for (let i = 0; i < 100; i++) await createTransaction(db, expense());
+      expect(await listTransactions(db, { limit: null })).toHaveLength(105);
+    });
+
+    it("matches tags in any, all or none mode", async () => {
+      const both = await createTransaction(db, expense({ tagIds: [goa.id, office.id] }));
+      const tagIds = [goa.id, office.id];
+      expect(await listTransactions(db, { tagIds, tagMode: "any" })).toHaveLength(3);
+      expect((await listTransactions(db, { tagIds, tagMode: "all" })).map((t) => t.id)).toEqual([
+        both.id,
+      ]);
+      expect(await listTransactions(db, { tagIds, tagMode: "none" })).toHaveLength(3);
+    });
+
+    it("filters by amount range, uncategorised and category name search", async () => {
+      expect(await dates({ minAmount: 500, maxAmount: 999 })).toEqual(["2026-12-05:transfer"]);
+      await createTransaction(db, expense({ categoryId: null, date: "2026-12-20" }));
+      expect(await dates({ uncategorised: true })).toEqual(["2026-12-20:expense"]);
+      expect(await dates({ search: "salary" })).toEqual(["2026-12-10:income"]);
+    });
+  });
+
+  it("computes running balances in date order including transfers", async () => {
+    const opening = await createAccount(db, {
+      name: "Opening",
+      type: "bank",
+      openingBalance: 10_000,
+    });
+    const later = await createTransaction(
+      db,
+      expense({ accountId: opening.id, date: "2026-12-20" }),
+    );
+    const first = await createTransaction(db, {
+      date: "2026-12-01",
+      type: "income",
+      amount: 5_000,
+      accountId: opening.id,
+    });
+    const incoming = await createTransaction(db, {
+      date: "2026-12-10",
+      type: "transfer",
+      amount: 2_000,
+      accountId: cash.id,
+      toAccountId: opening.id,
+    });
+    const balances = await getRunningBalances(db, opening.id);
+    expect([...balances]).toEqual([
+      [first.id, 15_000],
+      [incoming.id, 17_000],
+      [later.id, 16_000],
+    ]);
+    expect((await getRunningBalances(db, cash.id)).get(incoming.id)).toBe(-2_000);
+  });
+
+  describe("bulk operations", () => {
+    let ids: number[];
+    let transferId: number;
+    beforeEach(async () => {
+      const a = await createTransaction(db, expense({ tagIds: [goa.id] }));
+      const b = await createTransaction(db, expense({ categoryId: null }));
+      const transfer = await createTransaction(db, {
+        date: "2026-12-05",
+        type: "transfer",
+        amount: 500,
+        accountId: bank.id,
+        toAccountId: cash.id,
+      });
+      transferId = transfer.id;
+      ids = [a.id, b.id, transfer.id];
+    });
+
+    it("sets category only where the type matches and clears categories", async () => {
+      expect(await setTransactionsCategory(db, ids, food.id)).toEqual({ updated: 2, skipped: 1 });
+      expect((await getTransaction(db, ids[1])).categoryId).toBe(food.id);
+      expect(await setTransactionsCategory(db, ids, salary.id)).toEqual({
+        updated: 0,
+        skipped: 3,
+      });
+      expect(await setTransactionsCategory(db, ids, null)).toEqual({ updated: 2, skipped: 1 });
+      expect((await getTransaction(db, ids[0])).categoryId).toBeNull();
+      expect((await getTransaction(db, transferId)).categoryId).toBeNull();
+    });
+
+    it("adds and removes tags without duplicating links", async () => {
+      await addTagsToTransactions(db, ids, [goa.id, office.id]);
+      for (const id of ids) {
+        expect((await getTransaction(db, id)).tagIds).toEqual([goa.id, office.id].sort());
+      }
+      await removeTagsFromTransactions(db, ids, [goa.id]);
+      expect((await getTransaction(db, ids[0])).tagIds).toEqual([office.id]);
+    });
+
+    it("deletes many transactions", async () => {
+      expect(await deleteTransactions(db, [...ids, ids[0]])).toBe(3);
+      expect(await listTransactions(db)).toEqual([]);
     });
   });
 });

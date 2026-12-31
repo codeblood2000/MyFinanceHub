@@ -94,6 +94,8 @@ export const transactionInputSchema = z
 export type TransactionInput = z.input<typeof transactionInputSchema>;
 type ValidTransaction = z.output<typeof transactionInputSchema>;
 
+export type TagMatchMode = "any" | "all" | "none";
+
 export interface TransactionFilter {
   from?: string;
   to?: string;
@@ -102,11 +104,18 @@ export interface TransactionFilter {
   accountId?: number;
   /** Matches this category and its sub-categories. */
   categoryId?: number;
-  /** Matches transactions having any of these tags. */
+  /** Matches income/expenses without a category (ignored when `categoryId` is set). */
+  uncategorised?: boolean;
   tagIds?: number[];
-  /** Case-insensitive match on payee or note. */
+  /** How `tagIds` match: having any of them (default), all of them, or none of them. */
+  tagMode?: TagMatchMode;
+  /** Inclusive amount range in minor units. */
+  minAmount?: number;
+  maxAmount?: number;
+  /** Case-insensitive match on payee, note or category name. */
   search?: string;
-  limit?: number;
+  /** Maximum rows to return (default 100); `null` returns every match. */
+  limit?: number | null;
   offset?: number;
 }
 
@@ -298,18 +307,31 @@ export async function listTransactions(
   if (filter.categoryId !== undefined) {
     const p = params.add(filter.categoryId);
     where.push(`t.category_id IN (SELECT id FROM categories WHERE id = ${p} OR parent_id = ${p})`);
+  } else if (filter.uncategorised) {
+    where.push("(t.category_id IS NULL AND t.type <> 'transfer')");
   }
   if (filter.tagIds?.length) {
-    where.push(
-      `EXISTS (SELECT 1 FROM transaction_tags tt WHERE tt.transaction_id = t.id
-               AND tt.tag_id IN (${params.addAll(filter.tagIds)}))`,
-    );
+    const ids = params.addAll(filter.tagIds);
+    const matching = `SELECT COUNT(*) FROM transaction_tags tt
+                      WHERE tt.transaction_id = t.id AND tt.tag_id IN (${ids})`;
+    const mode = filter.tagMode ?? "any";
+    if (mode === "all") {
+      where.push(`(${matching}) = ${params.add(new Set(filter.tagIds).size)}`);
+    } else {
+      where.push(`(${matching}) ${mode === "none" ? "= 0" : "> 0"}`);
+    }
   }
+  if (filter.minAmount !== undefined) where.push(`t.amount >= ${params.add(filter.minAmount)}`);
+  if (filter.maxAmount !== undefined) where.push(`t.amount <= ${params.add(filter.maxAmount)}`);
   if (filter.search?.trim()) {
     const p = params.add(`%${filter.search.trim()}%`);
-    where.push(`(t.payee LIKE ${p} OR t.note LIKE ${p})`);
+    where.push(
+      `(t.payee LIKE ${p} OR t.note LIKE ${p}
+        OR EXISTS (SELECT 1 FROM categories c WHERE c.id = t.category_id AND c.name LIKE ${p}))`,
+    );
   }
-  const limit = params.add(filter.limit ?? 100);
+  // SQLite treats a negative LIMIT as "no limit".
+  const limit = params.add(filter.limit === null ? -1 : (filter.limit ?? 100));
   const offset = params.add(filter.offset ?? 0);
   const rows = await db.select<TransactionRow[]>(
     `${SELECT_SQL} ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
@@ -317,4 +339,118 @@ export async function listTransactions(
     params.values,
   );
   return rows.map(mapRow);
+}
+
+/**
+ * The account's balance immediately after each of its transactions (keyed by transaction id),
+ * in date then id order, starting from the opening balance.
+ */
+export async function getRunningBalances(
+  db: SqlClient,
+  accountId: number,
+): Promise<Map<number, number>> {
+  const rows = await db.select<{ id: number; balance: number }[]>(
+    `SELECT t.id,
+       a.opening_balance + SUM(
+         CASE WHEN t.to_account_id = $1 THEN t.amount
+              WHEN t.type = 'income' THEN t.amount
+              ELSE -t.amount END
+       ) OVER (ORDER BY t.date, t.id ROWS UNBOUNDED PRECEDING) AS balance
+     FROM transactions t JOIN accounts a ON a.id = $1
+     WHERE t.account_id = $1 OR t.to_account_id = $1`,
+    [accountId],
+  );
+  return new Map(rows.map((row) => [row.id, row.balance]));
+}
+
+// Keeps bulk statements well under SQLite's bound-parameter limit.
+const CHUNK_SIZE = 500;
+
+async function inChunks(ids: number[], run: (chunk: number[]) => Promise<number>): Promise<number> {
+  let total = 0;
+  const unique = [...new Set(ids)];
+  for (let i = 0; i < unique.length; i += CHUNK_SIZE) {
+    total += await run(unique.slice(i, i + CHUNK_SIZE));
+  }
+  return total;
+}
+
+export interface BulkResult {
+  /** Transactions changed. */
+  updated: number;
+  /** Requested transactions left unchanged (e.g. type doesn't match the category). */
+  skipped: number;
+}
+
+/**
+ * Sets (or clears, with `null`) the category of many transactions. Only transactions whose
+ * type matches the category's kind are changed; transfers never get a category.
+ */
+export async function setTransactionsCategory(
+  db: SqlClient,
+  ids: number[],
+  categoryId: number | null,
+): Promise<BulkResult> {
+  const kind = categoryId === null ? null : (await getCategory(db, categoryId)).kind;
+  const updated = await inChunks(ids, async (chunk) => {
+    const params = new Params();
+    const category = params.add(categoryId);
+    const typeMatch = kind === null ? "type <> 'transfer'" : `type = ${params.add(kind)}`;
+    const result = await db.execute(
+      `UPDATE transactions SET category_id = ${category}, updated_at = ${NOW_SQL}
+       WHERE id IN (${params.addAll(chunk)}) AND ${typeMatch}`,
+      params.values,
+    );
+    return result.rowsAffected;
+  });
+  return { updated, skipped: new Set(ids).size - updated };
+}
+
+/** Adds the tags to every given transaction (existing links are kept). */
+export async function addTagsToTransactions(
+  db: SqlClient,
+  ids: number[],
+  tagIds: number[],
+): Promise<void> {
+  if (tagIds.length === 0) return;
+  await inChunks(ids, async (chunk) => {
+    const params = new Params();
+    await db.execute(
+      `INSERT OR IGNORE INTO transaction_tags (transaction_id, tag_id)
+       SELECT t.id, g.id FROM transactions t, tags g
+       WHERE t.id IN (${params.addAll(chunk)}) AND g.id IN (${params.addAll(tagIds)})`,
+      params.values,
+    );
+    return 0;
+  });
+}
+
+/** Removes the tags from every given transaction. */
+export async function removeTagsFromTransactions(
+  db: SqlClient,
+  ids: number[],
+  tagIds: number[],
+): Promise<void> {
+  if (tagIds.length === 0) return;
+  await inChunks(ids, async (chunk) => {
+    const params = new Params();
+    await db.execute(
+      `DELETE FROM transaction_tags
+       WHERE transaction_id IN (${params.addAll(chunk)}) AND tag_id IN (${params.addAll(tagIds)})`,
+      params.values,
+    );
+    return 0;
+  });
+}
+
+/** Deletes many transactions and returns how many were removed. */
+export async function deleteTransactions(db: SqlClient, ids: number[]): Promise<number> {
+  return inChunks(ids, async (chunk) => {
+    const params = new Params();
+    const result = await db.execute(
+      `DELETE FROM transactions WHERE id IN (${params.addAll(chunk)})`,
+      params.values,
+    );
+    return result.rowsAffected;
+  });
 }

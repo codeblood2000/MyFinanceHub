@@ -1,7 +1,11 @@
 import { ValidationError } from "@/db/errors";
 import type { Account } from "@/db/repositories/accounts";
 import type { Category } from "@/db/repositories/categories";
-import type { TransactionInput, TransactionType } from "@/db/repositories/transactions";
+import type {
+  Transaction,
+  TransactionInput,
+  TransactionType,
+} from "@/db/repositories/transactions";
 import { parseMoney } from "@/lib/money";
 
 export interface TransactionForm {
@@ -15,6 +19,48 @@ export interface TransactionForm {
   payee: string;
   note: string;
   tagNames: string[];
+}
+
+export type InlineField = "date" | "payee" | "note" | "amount" | "category";
+
+/**
+ * Applies a single inline-edited cell to an existing transaction, producing the full input
+ * for `updateTransaction`. `value` is the raw text (or category id as a string, "" for none).
+ */
+export function applyInlineEdit(
+  txn: Transaction,
+  field: InlineField,
+  value: string,
+  accounts: Account[],
+): TransactionInput {
+  const input: TransactionInput = {
+    date: txn.date,
+    type: txn.type,
+    amount: txn.amount,
+    accountId: txn.accountId,
+    toAccountId: txn.toAccountId,
+    categoryId: txn.categoryId,
+    payee: txn.payee,
+    note: txn.note,
+    tagIds: txn.tagIds,
+  };
+  switch (field) {
+    case "amount": {
+      const currency = accounts.find((a) => a.id === txn.accountId)?.currency;
+      let amount: number;
+      try {
+        amount = parseMoney(value, currency);
+      } catch (err) {
+        throw new ValidationError(err instanceof Error ? err.message : String(err));
+      }
+      if (amount <= 0) throw new ValidationError("Enter an amount greater than zero");
+      return { ...input, amount };
+    }
+    case "category":
+      return { ...input, categoryId: value ? Number(value) : null };
+    default:
+      return { ...input, [field]: value };
+  }
 }
 
 /** Today's date in the user's local timezone as YYYY-MM-DD. */

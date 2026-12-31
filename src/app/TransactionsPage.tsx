@@ -1,222 +1,219 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { ArrowRight, Check, Pencil, Plus, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import type { RowSelectionState, Updater } from "@tanstack/react-table";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getDb } from "@/db/client";
 import { listAccounts, type Account } from "@/db/repositories/accounts";
 import { listCategories, type Category } from "@/db/repositories/categories";
 import { getOrCreateTags, listTags, type Tag } from "@/db/repositories/tags";
 import {
-  createTransaction,
+  addTagsToTransactions,
   deleteTransaction,
+  deleteTransactions,
+  getRunningBalances,
   listPayees,
   listTransactions,
+  removeTagsFromTransactions,
+  setTransactionsCategory,
   updateTransaction,
   type Transaction,
-  type TransactionType,
 } from "@/db/repositories/transactions";
-import { formatMoney, toDecimalString } from "@/lib/money";
-import { cn } from "@/lib/utils";
-import { CategoryIcon, ErrorAlert, IconAction } from "./components";
-import { errorMessage, fieldClass, labelClass } from "./formStyles";
-import { TagPicker } from "./TagPicker";
-import {
-  categoryLabel,
-  toTransactionInput,
-  todayIso,
-  type TransactionForm,
-} from "./transactionForm";
+import { formatMoney } from "@/lib/money";
+import { BulkActions } from "./BulkActions";
+import { ErrorAlert } from "./components";
+import { errorMessage } from "./formStyles";
+import { TransactionEntryForm } from "./TransactionEntryForm";
+import { TransactionFilterBar } from "./TransactionFilterBar";
+import { applyInlineEdit, categoryLabel, todayIso, type InlineField } from "./transactionForm";
+import { EMPTY_FILTERS, toRepositoryFilter, type FilterState } from "./transactionFilters";
+import { TransactionTable, type TransactionRowView } from "./TransactionTable";
 
-const RECENT_LIMIT = 25;
-const LAST_ACCOUNT_KEY = "myfinancehub.lastAccountId";
-
-const TYPES: { type: TransactionType; label: string; shortcut: string }[] = [
-  { type: "expense", label: "Expense", shortcut: "E" },
-  { type: "income", label: "Income", shortcut: "I" },
-  { type: "transfer", label: "Transfer", shortcut: "T" },
-];
-
-const storedAccountId = (): number | null => {
-  const value = Number(localStorage.getItem(LAST_ACCOUNT_KEY));
-  return Number.isInteger(value) && value > 0 ? value : null;
-};
-
-const emptyForm = (keep: Partial<TransactionForm> = {}): TransactionForm => ({
-  type: "expense",
-  date: todayIso(),
-  amount: "",
-  accountId: storedAccountId(),
-  toAccountId: null,
-  categoryText: "",
-  payee: "",
-  note: "",
-  tagNames: [],
-  ...keep,
-});
-
-interface PageData {
+interface Lookups {
   accounts: Account[];
   categories: Category[];
   tags: Tag[];
   payees: string[];
-  recent: Transaction[];
 }
 
-const EMPTY_DATA: PageData = { accounts: [], categories: [], tags: [], payees: [], recent: [] };
+const EMPTY_LOOKUPS: Lookups = { accounts: [], categories: [], tags: [], payees: [] };
 
-async function fetchPageData(): Promise<PageData> {
+async function fetchLookups(): Promise<Lookups> {
   const db = await getDb();
-  const [accounts, categories, tags, payees, recent] = await Promise.all([
+  const [accounts, categories, tags, payees] = await Promise.all([
     listAccounts(db, { includeArchived: true }),
     listCategories(db, { includeArchived: true }),
     listTags(db),
     listPayees(db),
-    listTransactions(db, { limit: RECENT_LIMIT }),
   ]);
-  return { accounts, categories, tags, payees, recent };
+  return { accounts, categories, tags, payees };
 }
 
+interface Results {
+  transactions: Transaction[];
+  balances: Map<number, number> | null;
+}
+
+const FILTER_DEBOUNCE_MS = 250;
+
 export function TransactionsPage() {
-  const [data, setData] = useState<PageData>(EMPTY_DATA);
-  const { accounts, categories, tags, payees, recent } = data;
-  const [form, setForm] = useState<TransactionForm>(() => emptyForm());
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
+  const [lookups, setLookups] = useState<Lookups>(EMPTY_LOOKUPS);
+  const { accounts, categories, tags, payees } = lookups;
+  const [lookupsLoaded, setLookupsLoaded] = useState(false);
+  const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
+  const [appliedFilters, setAppliedFilters] = useState<FilterState>(EMPTY_FILTERS);
+  const [results, setResults] = useState<Results>({ transactions: [], balances: null });
+  const [loadingResults, setLoadingResults] = useState(true);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
+  const [editing, setEditing] = useState<Transaction | null>(null);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const amountRef = useRef<HTMLInputElement>(null);
-
-  async function loadAll() {
-    setData(await fetchPageData());
-  }
+  const requestId = useRef(0);
 
   useEffect(() => {
-    fetchPageData()
-      .then((loaded) => {
-        setData(loaded);
-        const active = loaded.accounts.filter((a) => !a.isArchived);
-        // Fall back to the first active account if the remembered one is gone or archived.
-        setForm((f) =>
-          active.some((a) => a.id === f.accountId) ? f : { ...f, accountId: active[0]?.id ?? null },
+    fetchLookups()
+      .then(setLookups)
+      .catch((err: unknown) => setError(errorMessage(err)))
+      .finally(() => setLookupsLoaded(true));
+  }, []);
+
+  // Debounce filter changes (mainly typing in search and amount fields).
+  useEffect(() => {
+    const timer = setTimeout(() => setAppliedFilters(filters), FILTER_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [filters]);
+
+  const { filter, errors: filterErrors } = useMemo(
+    () => toRepositoryFilter(appliedFilters, { today: todayIso(), accounts, tags }),
+    [appliedFilters, accounts, tags],
+  );
+  const filterKey = JSON.stringify(filter);
+
+  useEffect(() => {
+    const id = ++requestId.current;
+    const repoFilter = JSON.parse(filterKey) as typeof filter;
+    getDb()
+      .then(async (db) => {
+        const [transactions, balances] = await Promise.all([
+          listTransactions(db, repoFilter),
+          repoFilter.accountId === undefined ? null : getRunningBalances(db, repoFilter.accountId),
+        ]);
+        if (id !== requestId.current) return;
+        setResults({ transactions, balances });
+        // Drop selections for rows that are no longer listed.
+        const visible = new Set(transactions.map((t) => String(t.id)));
+        setRowSelection((prev) =>
+          Object.fromEntries(Object.entries(prev).filter(([key]) => visible.has(key))),
         );
       })
       .catch((err: unknown) => setError(errorMessage(err)))
-      .finally(() => setLoading(false));
-    amountRef.current?.focus();
-  }, []);
+      .finally(() => {
+        if (id === requestId.current) setLoadingResults(false);
+      });
+  }, [filterKey, reloadKey]);
 
   const accountsById = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
   const categoriesById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const tagsById = useMemo(() => new Map(tags.map((t) => [t.id, t])), [tags]);
+  const balanceAccountId = filter.accountId ?? null;
 
-  const accountOptions = accounts.filter(
-    (a) => !a.isArchived || a.id === form.accountId || a.id === form.toAccountId,
+  const rows = useMemo<TransactionRowView[]>(
+    () =>
+      results.transactions.map((txn) => {
+        const account = accountsById.get(txn.accountId);
+        const toAccount = txn.toAccountId === null ? undefined : accountsById.get(txn.toAccountId);
+        const category =
+          txn.categoryId === null ? null : (categoriesById.get(txn.categoryId) ?? null);
+        const incoming = balanceAccountId !== null && txn.toAccountId === balanceAccountId;
+        const signedAmount =
+          txn.type === "income" || incoming
+            ? txn.amount
+            : txn.type === "expense" || balanceAccountId !== null
+              ? -txn.amount
+              : txn.amount;
+        return {
+          txn,
+          description: txn.payee ?? (txn.type === "transfer" ? "Transfer" : ""),
+          category,
+          categoryLabel: category ? categoryLabel(category, categoriesById) : "",
+          accountLabel: toAccount
+            ? `${account?.name ?? "?"} → ${toAccount.name}`
+            : (account?.name ?? "?"),
+          incoming,
+          tags: txn.tagIds.flatMap((id) => tagsById.get(id) ?? []),
+          signedAmount,
+          currency: account?.currency ?? "INR",
+          balance: results.balances?.get(txn.id) ?? null,
+        };
+      }),
+    [results, accountsById, categoriesById, tagsById, balanceAccountId],
   );
-  const categoryOptions = categories
-    .filter((c) => c.kind === form.type && !c.isArchived)
-    .map((c) => categoryLabel(c, categoriesById))
-    .sort((x, y) => x.localeCompare(y));
-  const currency = accountsById.get(form.accountId ?? -1)?.currency ?? "INR";
 
-  function setType(type: TransactionType) {
-    setForm((f) =>
-      f.type === type
-        ? f
-        : { ...f, type, categoryText: "", toAccountId: type === "transfer" ? f.toAccountId : null },
-    );
-  }
-
-  function cancelEdit() {
-    setEditingId(null);
-    setForm((f) => emptyForm({ type: f.type, date: f.date, accountId: f.accountId }));
-    setError(null);
-    amountRef.current?.focus();
-  }
-
-  // Keyboard shortcuts: Alt+E / Alt+I / Alt+T switch type, Escape cancels editing.
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.altKey && !event.ctrlKey && !event.metaKey) {
-        const match = TYPES.find((t) => t.shortcut.toLowerCase() === event.key.toLowerCase());
-        if (match) {
-          event.preventDefault();
-          setType(match.type);
-        }
-      } else if (event.key === "Escape" && editingId !== null) {
-        cancelEdit();
-      }
+  const totals = useMemo(() => {
+    const byCurrency = new Map<string, { income: number; expense: number }>();
+    for (const row of rows) {
+      if (row.txn.type === "transfer") continue;
+      const t = byCurrency.get(row.currency) ?? { income: 0, expense: 0 };
+      t[row.txn.type] += row.txn.amount;
+      byCurrency.set(row.currency, t);
     }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  });
+    return [...byCurrency];
+  }, [rows]);
 
-  function startEdit(txn: Transaction) {
-    const account = accountsById.get(txn.accountId);
-    const category = txn.categoryId === null ? undefined : categoriesById.get(txn.categoryId);
-    setEditingId(txn.id);
-    setForm({
-      type: txn.type,
-      date: txn.date,
-      amount: toDecimalString(txn.amount, account?.currency),
-      accountId: txn.accountId,
-      toAccountId: txn.toAccountId,
-      categoryText: category ? categoryLabel(category, categoriesById) : "",
-      payee: txn.payee ?? "",
-      note: txn.note ?? "",
-      tagNames: txn.tagIds.flatMap((id) => tagsById.get(id)?.name ?? []),
-    });
-    setError(null);
-    setNotice(null);
-    window.scrollTo({ top: 0, behavior: "smooth" });
-    amountRef.current?.focus();
+  const selectedIds = Object.keys(rowSelection)
+    .filter((key) => rowSelection[key])
+    .map(Number);
+
+  async function reload(message?: string) {
+    setNotice(message ?? null);
+    setLookups(await fetchLookups());
+    setReloadKey((k) => k + 1);
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setSaving(true);
+  async function runBulk(action: () => Promise<string>) {
+    setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      const input = toTransactionInput(form, accounts, categories);
-      const db = await getDb();
-      const tagIds = (await getOrCreateTags(db, form.tagNames)).map((t) => t.id);
-      if (editingId === null) await createTransaction(db, { ...input, tagIds });
-      else await updateTransaction(db, editingId, { ...input, tagIds });
-      localStorage.setItem(LAST_ACCOUNT_KEY, String(input.accountId));
-      setNotice(editingId === null ? "Transaction added." : "Transaction updated.");
-      setEditingId(null);
-      setForm(
-        emptyForm({
-          type: form.type,
-          date: form.date,
-          accountId: form.accountId,
-          toAccountId: form.toAccountId,
-        }),
-      );
-      await loadAll();
-      amountRef.current?.focus();
+      await reload(await action());
     } catch (err) {
       setError(errorMessage(err));
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
   }
 
-  async function remove(txn: Transaction) {
-    if (!window.confirm("Delete this transaction? This cannot be undone.")) return;
+  const plural = (n: number) => `${n} transaction${n === 1 ? "" : "s"}`;
+
+  async function saveInline(txn: Transaction, field: InlineField, value: string) {
     setError(null);
-    setNotice(null);
     try {
       const db = await getDb();
-      await deleteTransaction(db, txn.id);
-      if (editingId === txn.id) cancelEdit();
-      await loadAll();
+      await updateTransaction(db, txn.id, applyInlineEdit(txn, field, value, accounts));
+      await reload();
+      return true;
     } catch (err) {
       setError(errorMessage(err));
+      return false;
     }
+  }
+
+  async function removeOne(txn: Transaction) {
+    if (!window.confirm("Delete this transaction? This cannot be undone.")) return;
+    await runBulk(async () => {
+      const db = await getDb();
+      await deleteTransaction(db, txn.id);
+      if (editing?.id === txn.id) setEditing(null);
+      return "Transaction deleted.";
+    });
+  }
+
+  function startEdit(txn: Transaction) {
+    setEditing(txn);
+    setError(null);
+    setNotice(null);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   const activeAccounts = accounts.filter((a) => !a.isArchived);
@@ -226,19 +223,12 @@ export function TransactionsPage() {
       <div>
         <h1 className="text-2xl font-semibold">Transactions</h1>
         <p className="text-muted-foreground mt-1 text-sm">
-          Record income, expenses and transfers. Shortcuts: Alt+E expense, Alt+I income, Alt+T
-          transfer, Enter to save, Esc to cancel editing.
+          Shortcuts: Alt+E expense, Alt+I income, Alt+T transfer, Enter to save, Esc to cancel
+          editing. Double-click a date, payee, note, category or amount in the table to edit it.
         </p>
       </div>
 
-      <ErrorAlert message={error} />
-      {notice && (
-        <p className="text-muted-foreground text-sm" role="status">
-          {notice}
-        </p>
-      )}
-
-      {!loading && activeAccounts.length === 0 ? (
+      {lookupsLoaded && activeAccounts.length === 0 && !editing ? (
         <Card>
           <CardHeader>
             <CardTitle>Add an account first</CardTitle>
@@ -252,259 +242,119 @@ export function TransactionsPage() {
           </CardHeader>
         </Card>
       ) : (
-        <Card>
-          <CardHeader>
-            <CardTitle>{editingId === null ? "New transaction" : "Edit transaction"}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <form className="space-y-4" onSubmit={(event) => void handleSubmit(event)}>
-              <div
-                role="radiogroup"
-                aria-label="Transaction type"
-                className="bg-muted inline-flex rounded-lg p-1"
-              >
-                {TYPES.map(({ type, label, shortcut }) => (
-                  <button
-                    key={type}
-                    type="button"
-                    role="radio"
-                    aria-checked={form.type === type}
-                    aria-keyshortcuts={`Alt+${shortcut}`}
-                    title={`${label} (Alt+${shortcut})`}
-                    className={cn(
-                      "rounded-md px-3 py-1 text-sm transition-colors",
-                      form.type === type
-                        ? "bg-background font-medium shadow-sm"
-                        : "text-muted-foreground",
-                    )}
-                    onClick={() => setType(type)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-                <label className={labelClass}>
-                  Amount ({currency})
-                  <input
-                    ref={amountRef}
-                    required
-                    inputMode="decimal"
-                    autoComplete="off"
-                    placeholder="0.00"
-                    className={cn(fieldClass, "tabular-nums")}
-                    value={form.amount}
-                    onChange={(event) => setForm({ ...form, amount: event.target.value })}
-                  />
-                </label>
-                <label className={labelClass}>
-                  Date
-                  <input
-                    required
-                    type="date"
-                    className={fieldClass}
-                    value={form.date}
-                    onChange={(event) => setForm({ ...form, date: event.target.value })}
-                  />
-                </label>
-                <label className={labelClass}>
-                  {form.type === "transfer" ? "From account" : "Account"}
-                  <select
-                    required
-                    className={fieldClass}
-                    value={form.accountId ?? ""}
-                    onChange={(event) =>
-                      setForm({ ...form, accountId: Number(event.target.value) || null })
-                    }
-                  >
-                    <option value="">Choose…</option>
-                    {accountOptions.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                        {a.isArchived ? " (archived)" : ""}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {form.type === "transfer" ? (
-                  <label className={labelClass}>
-                    To account
-                    <select
-                      required
-                      className={fieldClass}
-                      value={form.toAccountId ?? ""}
-                      onChange={(event) =>
-                        setForm({ ...form, toAccountId: Number(event.target.value) || null })
-                      }
-                    >
-                      <option value="">Choose…</option>
-                      {accountOptions
-                        .filter((a) => a.id !== form.accountId)
-                        .map((a) => (
-                          <option key={a.id} value={a.id}>
-                            {a.name}
-                            {a.isArchived ? " (archived)" : ""}
-                          </option>
-                        ))}
-                    </select>
-                  </label>
-                ) : (
-                  <label className={labelClass}>
-                    Category
-                    <input
-                      list="transaction-categories"
-                      autoComplete="off"
-                      placeholder="Type to search…"
-                      className={fieldClass}
-                      value={form.categoryText}
-                      onChange={(event) => setForm({ ...form, categoryText: event.target.value })}
-                    />
-                    <datalist id="transaction-categories">
-                      {categoryOptions.map((label) => (
-                        <option key={label} value={label} />
-                      ))}
-                    </datalist>
-                  </label>
-                )}
-                {form.type !== "transfer" && (
-                  <label className={labelClass}>
-                    Payee
-                    <input
-                      list="transaction-payees"
-                      autoComplete="off"
-                      maxLength={200}
-                      className={fieldClass}
-                      value={form.payee}
-                      onChange={(event) => setForm({ ...form, payee: event.target.value })}
-                    />
-                    <datalist id="transaction-payees">
-                      {payees.map((payee) => (
-                        <option key={payee} value={payee} />
-                      ))}
-                    </datalist>
-                  </label>
-                )}
-                <div className={cn(labelClass, form.type === "transfer" ? "md:col-span-2" : "")}>
-                  <label htmlFor="transaction-tags">Tags</label>
-                  <TagPicker
-                    id="transaction-tags"
-                    tags={tags}
-                    value={form.tagNames}
-                    onChange={(tagNames) => setForm({ ...form, tagNames })}
-                  />
-                </div>
-                <label className={cn(labelClass, "md:col-span-2")}>
-                  Note
-                  <input
-                    autoComplete="off"
-                    maxLength={1000}
-                    className={fieldClass}
-                    value={form.note}
-                    onChange={(event) => setForm({ ...form, note: event.target.value })}
-                  />
-                </label>
-              </div>
-
-              <div className="flex gap-2">
-                <Button type="submit" disabled={saving || loading}>
-                  {editingId === null ? <Plus /> : <Check />}
-                  {saving ? "Saving…" : editingId === null ? "Add transaction" : "Save changes"}
-                </Button>
-                {editingId !== null && (
-                  <Button type="button" variant="outline" onClick={cancelEdit}>
-                    Cancel
-                  </Button>
-                )}
-              </div>
-            </form>
-          </CardContent>
-        </Card>
+        lookupsLoaded && (
+          <TransactionEntryForm
+            key={editing?.id ?? "new"}
+            accounts={accounts}
+            categories={categories}
+            tags={tags}
+            payees={payees}
+            editing={editing}
+            onSaved={async (message) => {
+              setEditing(null);
+              await reload(message);
+            }}
+            onCancelEdit={() => setEditing(null)}
+          />
+        )
       )}
 
       <Card>
         <CardHeader>
-          <CardTitle>Recent transactions</CardTitle>
+          <CardTitle>All transactions</CardTitle>
           <CardDescription>
-            The latest {RECENT_LIMIT}. Full search and filtering arrive in Phase 3.
+            {loadingResults
+              ? "Loading…"
+              : `${plural(rows.length)}${totals
+                  .map(
+                    ([currency, t]) =>
+                      ` · Income ${formatMoney(t.income, currency)} · Expenses ${formatMoney(t.expense, currency)} · Net ${formatMoney(t.income - t.expense, currency)}`,
+                  )
+                  .join("")}`}
           </CardDescription>
         </CardHeader>
-        <CardContent>
-          {loading ? (
-            <p className="text-muted-foreground py-6 text-center">Loading transactions…</p>
-          ) : recent.length === 0 ? (
-            <p className="text-muted-foreground py-6 text-center">No transactions yet.</p>
-          ) : (
-            <ul className="divide-y">
-              {recent.map((txn) => {
-                const account = accountsById.get(txn.accountId);
-                const toAccount =
-                  txn.toAccountId === null ? undefined : accountsById.get(txn.toAccountId);
-                const category =
-                  txn.categoryId === null ? undefined : categoriesById.get(txn.categoryId);
-                const title =
-                  txn.type === "transfer"
-                    ? "Transfer"
-                    : txn.payee || (category ? category.name : "Uncategorised");
-                const amount = formatMoney(txn.amount, account?.currency);
-                return (
-                  <li
-                    key={txn.id}
-                    className={cn(
-                      "flex flex-col gap-2 py-3 sm:flex-row sm:items-center",
-                      editingId === txn.id && "bg-muted/50 -mx-2 rounded-md px-2",
-                    )}
-                  >
-                    <span className="text-muted-foreground w-24 shrink-0 text-sm tabular-nums">
-                      {txn.date}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        {category && <CategoryIcon icon={category.icon} color={category.color} />}
-                        <span className="truncate font-medium">{title}</span>
-                        {txn.tagIds.map((id) => (
-                          <Badge key={id} variant="secondary">
-                            #{tagsById.get(id)?.name}
-                          </Badge>
-                        ))}
-                      </div>
-                      <p className="text-muted-foreground flex items-center gap-1 truncate text-sm">
-                        {account?.name}
-                        {toAccount && (
-                          <>
-                            <ArrowRight className="size-3" />
-                            {toAccount.name}
-                          </>
-                        )}
-                        {txn.type !== "transfer" && category && txn.payee && ` · ${category.name}`}
-                        {txn.note && ` · ${txn.note}`}
-                      </p>
-                    </div>
-                    <span
-                      className={cn(
-                        "font-medium tabular-nums sm:min-w-28 sm:text-right",
-                        txn.type === "income" && "text-green-600 dark:text-green-400",
-                      )}
-                    >
-                      {txn.type === "expense"
-                        ? `−${amount}`
-                        : txn.type === "income"
-                          ? `+${amount}`
-                          : amount}
-                    </span>
-                    <div className="flex items-center">
-                      <IconAction label="Edit transaction" onClick={() => startEdit(txn)}>
-                        <Pencil />
-                      </IconAction>
-                      <IconAction label="Delete transaction" onClick={() => void remove(txn)}>
-                        <Trash2 />
-                      </IconAction>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+        <CardContent className="space-y-4">
+          <TransactionFilterBar
+            value={filters}
+            onChange={setFilters}
+            accounts={accounts}
+            categories={categories}
+            tags={tags}
+            errors={filterErrors}
+          />
+          <ErrorAlert message={error} />
+          {notice && (
+            <p className="text-muted-foreground text-sm" role="status">
+              {notice}
+            </p>
           )}
+          {selectedIds.length > 0 && (
+            <BulkActions
+              count={selectedIds.length}
+              categories={categories}
+              tags={tags}
+              busy={busy}
+              onClear={() => setRowSelection({})}
+              onSetCategory={(categoryId) =>
+                runBulk(async () => {
+                  const db = await getDb();
+                  const { updated, skipped } = await setTransactionsCategory(
+                    db,
+                    selectedIds,
+                    categoryId,
+                  );
+                  return `Updated ${plural(updated)}.${
+                    skipped
+                      ? ` Skipped ${plural(skipped)} (transfers, or type doesn't match the category).`
+                      : ""
+                  }`;
+                })
+              }
+              onAddTags={(names) =>
+                runBulk(async () => {
+                  const db = await getDb();
+                  const tagIds = (await getOrCreateTags(db, names)).map((t) => t.id);
+                  await addTagsToTransactions(db, selectedIds, tagIds);
+                  return `Tagged ${plural(selectedIds.length)}.`;
+                })
+              }
+              onRemoveTags={(names) =>
+                runBulk(async () => {
+                  const wanted = new Set(names.map((n) => n.toLowerCase()));
+                  const tagIds = tags
+                    .filter((t) => wanted.has(t.name.toLowerCase()))
+                    .map((t) => t.id);
+                  const db = await getDb();
+                  await removeTagsFromTransactions(db, selectedIds, tagIds);
+                  return `Removed tags from ${plural(selectedIds.length)}.`;
+                })
+              }
+              onDelete={async () => {
+                if (!window.confirm(`Delete ${plural(selectedIds.length)}? This cannot be undone.`))
+                  return;
+                await runBulk(async () => {
+                  const db = await getDb();
+                  const deleted = await deleteTransactions(db, selectedIds);
+                  if (editing && selectedIds.includes(editing.id)) setEditing(null);
+                  setRowSelection({});
+                  return `Deleted ${plural(deleted)}.`;
+                });
+              }}
+            />
+          )}
+          <TransactionTable
+            rows={rows}
+            showBalance={balanceAccountId !== null}
+            rowSelection={rowSelection}
+            onRowSelectionChange={(updater: Updater<RowSelectionState>) =>
+              setRowSelection((prev) => (typeof updater === "function" ? updater(prev) : updater))
+            }
+            categories={categories}
+            categoriesById={categoriesById}
+            onSave={saveInline}
+            onEdit={startEdit}
+            onDelete={(txn) => void removeOne(txn)}
+          />
         </CardContent>
       </Card>
     </div>

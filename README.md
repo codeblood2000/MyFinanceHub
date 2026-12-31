@@ -31,6 +31,7 @@ The first Rust build takes a few minutes; later builds are fast.
 | `npm run typecheck` | TypeScript type check |
 | `npm run lint` | ESLint |
 | `npm run format` | Format with Prettier |
+| `npm run db:seed` | Back up the app database, then load ~12 months of dummy transactions tagged `sample-data` (add `-- --remove` to delete them, `-- --months N` to change the range) |
 | `npm test` | Run unit tests (Vitest) |
 
 ## Data location

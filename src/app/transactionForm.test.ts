@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { Account } from "@/db/repositories/accounts";
 import type { Category } from "@/db/repositories/categories";
-import { toTransactionInput, todayIso, type TransactionForm } from "./transactionForm";
+import type { Transaction } from "@/db/repositories/transactions";
+import {
+  applyInlineEdit,
+  toTransactionInput,
+  todayIso,
+  type TransactionForm,
+} from "./transactionForm";
 
 const account = (id: number, currency = "INR"): Account => ({
   id,
@@ -78,6 +84,44 @@ describe("toTransactionInput", () => {
     expect(() => toTransactionInput({ ...transfer, toAccountId: 3 }, accounts, categories)).toThrow(
       /currencies/,
     );
+  });
+});
+
+describe("applyInlineEdit", () => {
+  const txn: Transaction = {
+    id: 5,
+    date: "2026-12-01",
+    type: "expense",
+    amount: 1_000,
+    accountId: 4,
+    toAccountId: null,
+    categoryId: 11,
+    payee: "Shop",
+    note: null,
+    tagIds: [3],
+    createdAt: "",
+    updatedAt: "",
+  };
+
+  it("changes only the edited field and keeps tags", () => {
+    expect(applyInlineEdit(txn, "payee", "Market", accounts)).toEqual({
+      date: "2026-12-01",
+      type: "expense",
+      amount: 1_000,
+      accountId: 4,
+      toAccountId: null,
+      categoryId: 11,
+      payee: "Market",
+      note: null,
+      tagIds: [3],
+    });
+    expect(applyInlineEdit(txn, "category", "", accounts).categoryId).toBeNull();
+  });
+
+  it("parses amounts in the account's currency and rejects non-positive values", () => {
+    expect(applyInlineEdit(txn, "amount", "1,500", accounts).amount).toBe(1_500);
+    expect(() => applyInlineEdit(txn, "amount", "1.5", accounts)).toThrow(/decimal/);
+    expect(() => applyInlineEdit(txn, "amount", "0", accounts)).toThrow(/greater than zero/);
   });
 });
 

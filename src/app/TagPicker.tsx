@@ -8,18 +8,23 @@ const normalise = (name: string) => name.trim().replace(/^#+/, "").trim();
 
 /**
  * Multi-select for tag names. Unknown names are kept as-is so the caller can create them
- * on save (create-on-the-fly). Enter or comma adds the typed tag; Backspace removes the last.
+ * on save (create-on-the-fly) unless `allowCreate` is false. Enter or comma adds the typed
+ * tag; Backspace removes the last.
  */
 export function TagPicker({
   value,
   onChange,
   tags,
   id,
+  allowCreate = true,
+  placeholder,
 }: {
   value: string[];
   onChange: (names: string[]) => void;
   tags: Tag[];
   id?: string;
+  allowCreate?: boolean;
+  placeholder?: string;
 }) {
   const [text, setText] = useState("");
   const listId = useId();
@@ -28,10 +33,12 @@ export function TagPicker({
 
   function add(raw: string) {
     const name = normalise(raw);
+    const existing = byName.get(name.toLowerCase());
+    if (!allowCreate && !existing) return;
     setText("");
     if (!name || chosen.has(name.toLowerCase())) return;
     // Reuse the existing tag's spelling when the name matches case-insensitively.
-    onChange([...value, byName.get(name.toLowerCase())?.name ?? name]);
+    onChange([...value, existing?.name ?? name]);
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -73,7 +80,7 @@ export function TagPicker({
         id={id}
         list={listId}
         autoComplete="off"
-        placeholder={value.length ? "" : "Type a tag and press Enter"}
+        placeholder={value.length ? "" : (placeholder ?? "Type a tag and press Enter")}
         className="min-w-32 flex-1 bg-transparent py-1 text-sm outline-none"
         value={text}
         onChange={(event) => {
